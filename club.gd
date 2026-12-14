@@ -17,7 +17,13 @@ var c
 var b
 var radio=preload("res://radio.gd").new()
 var cam=Camera3D.new()
-var hud=Control.new()
+var mood=0
+var lost=false
+var voice=0
+var pitch=0
+var pan=Vector2.ZERO
+var fast=false
+var planner=preload("res://strategy.gd")
 var aim=0.
 var phase="aim"
 var timer=0.
@@ -54,9 +60,6 @@ func _ready():
  env.ambient_light_energy=.52
  var layer=CanvasLayer.new()
  add_child(layer)
- layer.add_child(hud)
- hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- hud.draw.connect(paint)
  layer.add_child(ui)
  ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  load_hole()
@@ -71,17 +74,81 @@ func preview(d):
 func begin():
  player=0
  roster=ui.party.duplicate()
+ if ui.mode==1: roster.append_array([(roster[0]+2)%6,(roster[0]+4)%6])
  cards=[]
  for i in roster: cards.append([])
  index=ui.tee if ui.mode==3 else 0
  load_hole()
 
+func total(row):
+ return row.reduce(func(a,v): return a+v,0)
+
+func cpu():
+ return ui.mode==1 and player>0
+
+func finish():
+ phase="cup"
+ timer=0.
+ cards[player].append(strokes)
+ if not cpu():
+  var best=ui.data.best
+  best[index]=min(best.get(index,999),strokes)
+  if strokes==1: best.aces=best.get("aces",0)+1
+  if index==17 and ui.mode!=3: best.round=min(best.get("round",999),total(cards[player]))
+  ui.store()
+ radio.tone(88,.82,1)
+ radio.tone(65+voice*3+pitch,.61,2,1)
+ radio.tone(40,1.1,3,2,.26)
+
+func advance():
+ if ui.mode==3:
+  begin()
+  return
+ if player+1<roster.size():
+  player+=1
+  load_hole()
+ else: ui.open("between")
+
+func next_hole():
+ player=0
+ if index==17:
+  index=0
+  load_hole()
+  ui.open("home")
+ else:
+  index+=1
+  load_hole()
+  ui.open("")
+
 func scorecard(records=false):
- ui.pill(Rect2(70,50,1140,620),ui.INK,36)
- ui.txt(122,135,"Club records" if records else "Scorecard",56,ui.GOLD)
- ui.txt(122,610,"B   Back")
-
-
+ ui.pill(Rect2(54,50,1172,620),ui.INK,36)
+ var ending=index==17 and ui.screen=="between"
+ ui.txt(96,128,"Club records" if records else ("Final scores" if ending else "Scorecard"),50,ui.GOLD)
+ var best=ui.data.best
+ var list=[[]] if records else cards
+ for i in 18:
+  var x=310+i*44
+  ui.txt(x,202,"%02d"%(i+1),18,ui.MINT)
+  ui.txt(x,247,Course.HOLES[i][1],20)
+  for j in list.size():
+   var v=best.get(i,"–") if records else (cards[j][i] if cards[j].size()>i else "–")
+   ui.txt(x,316+j*60,v,22,ui.GOLD if str(v)=="1" else ui.CREAM)
+ ui.txt(95,202,"HOLE",18,ui.MINT)
+ ui.txt(95,247,"Par")
+ ui.txt(1110,202,"TOTAL",18,ui.MINT)
+ ui.txt(1110,247,total(Course.HOLES.map(func(h): return h[1])))
+ for j in list.size():
+  ui.txt(95,316+j*60,"Best" if records else "%d  %s"%[j+1,ui.nickname(roster[j])],20)
+  if not records: ui.txt(1110,316+j*60,total(cards[j]),23,ui.MINT)
+ if records:
+  ui.txt(95,440,"Best round   %s          Holes in one   %s"%[best.get("round","–"),best.get("aces",0)],28,ui.GOLD)
+ elif ending and cards.size()>1:
+  var sums=cards.map(total)
+  var winners=[]
+  for i in cards.size():
+   if sums[i]==sums.min(): winners.append("P%d"%(i+1))
+  ui.txt(95,554,"Club champion    "+", ".join(winners),27,ui.GOLD)
+ ui.txt(95,618,("A    Finish round" if ending else "A    Next hole") if ui.screen=="between" else "B    Return",24,ui.MINT)
 func load_hole():
  if scene: scene.queue_free()
  scene=Stage.new()
@@ -99,6 +166,8 @@ func load_hole():
  golfer=Golfer.new()
  scene.add_child(golfer)
  var d=ui.golfer(roster[player])
+ voice=d.Voice
+ pitch=d.Pitch-5
  golfer.build(d)
  ball.material_override=scene.material(Golfer.COLORS[d.Ball],.42)
  stand=scene.group(scene,Vector3(0,1.6,3))
@@ -106,18 +175,22 @@ func load_hole():
  scene.ring(stand,Vector3.DOWN*.1,1.54,.046,scene.AQUA)
  scene.disc(stand,Vector3.DOWN*.02,1.46,.04,scene.PINK)
  scene.ring(stand,Vector3.ZERO,1.35,.029,scene.GOLD)
+ mood=0
+ fast=false
  strokes=0
  snap=true
  address()
 
 func address():
  phase="aim"
+ timer=0.
+ pan=Vector2.ZERO
  aim=(c.cup-b.pos).angle_to(Vector2.DOWN)
  yaw=0.
  survey=false
  zoom=1.
  golfer.position=c.world(b.pos)
- golfer.rotation.y=PI/2+aim
+ golfer.rotation.y=PI/2-aim
  golfer.position-=golfer.transform.basis.z*1.08
  golfer.club.rotation.z=0.
 
@@ -141,13 +214,19 @@ func _input(e):
  if k==KEY_ESCAPE or j==1:
   phase="aim" if phase=="power" else phase
   survey=false
- if k==KEY_Y or j==3: survey=!survey
+ if (k==KEY_Y or j==3) and phase=="aim": survey=!survey
+ if e is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and phase=="aim":
+  aim+=e.relative.x*.003
+  place()
+ if cpu() and phase!="cup":
+  if k in [KEY_SPACE,KEY_ENTER] or j==0: fast=true
+  return
  if k==KEY_N and ui.mode==3:
   index=(index+1)%Course.HOLES.size()
   load_hole()
  if k==KEY_R and ui.mode==3: load_hole()
  if k in [KEY_SPACE,KEY_ENTER] or j==0 or (e is InputEventMouseButton and e.pressed and e.button_index==1):
-  if phase=="cup": load_hole()
+  if phase=="cup": advance()
   elif phase=="aim":
    survey=false
    phase="power"
@@ -162,15 +241,37 @@ func axis(id,l,r):
 
 func _physics_process(dt):
  if ui.screen!="": return
+ for i in (8 if fast and cpu() else 1):
+  tick(dt)
+  if ui.screen!="" or not fast: break
+
+func place():
+ golfer.rotation.y=PI/2-aim
+ golfer.position=c.world(b.pos)-golfer.transform.basis.z*1.08
+
+func tick(dt):
  timer+=dt
  b.step()
  if b.event!="": radio.tone(76 if b.event=="bank" else 89,.14 if b.event=="bank" else .6,1,1)
  if phase=="aim":
+  if cpu():
+   if timer>.45:
+    var shot=planner.choose(b,.43*player,.035*sin(strokes*3+index+player))
+    aim=shot[0]
+    power=shot[1]*(.96+.018*player)
+    place()
+    timer=0.
+    phase="swing"
+   return
+  if timer>1.2: mood=0
   var turn=axis(0,KEY_LEFT,KEY_RIGHT)
+  if survey:
+   pan+=Vector2(turn,-axis(1,KEY_UP,KEY_DOWN))*dt*7.
+   pan=pan.limit_length(c.cup.y*.6)
+   return
   if turn:
-   aim-=dt*turn*(.13 if Input.is_key_pressed(KEY_SHIFT) else 1.25)
-   golfer.rotation.y=PI/2+aim
-   golfer.position=c.world(b.pos)-golfer.transform.basis.z*1.08
+   aim+=dt*turn*(.13 if Input.is_key_pressed(KEY_SHIFT) else 1.25)
+   place()
  elif phase=="power": power=pingpong(timer*.72,1.)
  elif phase=="swing":
   golfer.club.rotation.z=-sin(timer*PI/.36)*(.13+power*.62)
@@ -184,16 +285,19 @@ func _physics_process(dt):
  elif phase=="roll":
   golfer.club.rotation.z=sin(clamp((timer-.36)*6.,0.,PI))*.45*power
   if b.status=="cup":
-   phase="cup"
-   radio.tone(88,.82,1)
-   radio.tone(76,.61,2,1)
-  elif b.status!="rolling": address()
+   finish()
+  elif b.status!="rolling":
+   lost=b.status=="lost"
+   mood=-1 if lost or b.near else 0
+   if mood: radio.tone(48+voice*3+pitch,.45,2,1)
+   address()
+ elif phase=="cup" and cpu() and timer>.9: advance()
 
 func _process(dt):
  var dressing=ui.screen in ["home","choose","templates","edit","delete","settings","records"] and is_instance_valid(model)
  stand.visible=dressing
  golfer.visible=not dressing
- hud.visible=ui.screen==""
+
  if dressing:
   var t=Time.get_ticks_msec()*.001
   scene.animate(t,false)
@@ -217,7 +321,7 @@ func _process(dt):
  var dir=Vector3(sin(aim),0,-cos(aim))
  var focus=ball.position
  scene.animate(b.time,phase=="cup")
- golfer.pose(b.time,1 if phase=="cup" else 0)
+ golfer.pose(b.time,1 if phase=="cup" and strokes<=c.par else (-1 if phase=="cup" else mood))
  shade.position=c.world(b.pos,.012)
  for i in dots.size():
   var p=b.pos+Vector2(dir.x,-dir.z)*(.33+i*.154)
@@ -226,26 +330,57 @@ func _process(dt):
  var eye=focus-dir.rotated(Vector3.UP,yaw)*4.8*zoom+Vector3.UP*2.65*zoom
  var look=focus+dir*2.45+Vector3.UP*.11
  if survey:
-  look=c.world(c.cup*.5)
+  look=c.world(c.cup*.5+pan)
   eye=look+Vector3(0,c.cup.y,5).rotated(Vector3.UP,yaw)*zoom
+ elif phase=="cup" and not ui.data.settings[6]:
+  look=golfer.position+Vector3.UP*1.25
+  eye=look+golfer.transform.basis.z*3.7+Vector3.UP*.35
  elif phase=="roll":
   eye+=Vector3.UP*1.35
   look=focus+dir
  var f=1. if snap or ui.data.settings[6] else 1-exp(-dt*9)
+ if not survey and phase!="cup":
+  for i in props.size():
+   var p=props[i].position
+   var closest=Geometry3D.get_closest_point_to_segment(p,focus,eye)
+   if p.distance_to(closest)<c.props[i][3]+.54 and p.distance_to(focus)<eye.distance_to(focus):
+    eye=focus+(eye-focus)*.55+Vector3.UP*2.8
+    break
  cam.position=cam.position.lerp(eye,f)
  target=target.lerp(look,f)
  cam.look_at(target)
  snap=false
- hud.queue_redraw()
-
-func label(p,t,size=26):
- hud.draw_string(ThemeDB.fallback_font,p,t,0,-1,size)
+ ui.queue_redraw()
 
 func paint():
- label(Vector2(46,55),"%02d    %s    /    PAR %d" % [index+1,c.name,c.par])
- label(Vector2(990,55),"PUTTS  %d    %d FPS"%[strokes,Engine.get_frames_per_second()])
+ if ui.screen!="": return
+ ui.pill(Rect2(32,28,467,68),ui.INK,22)
+ ui.txt(54,71,"%02d"%[index+1],30,ui.GOLD)
+ ui.txt(114,70,c.name,24)
+ ui.txt(405,69,"PAR %d"%c.par,18,ui.MINT)
+ ui.pill(Rect2(897,28,350,68),ui.INK,22)
+ ui.txt(921,69,("CPU " if cpu() else "P%d  "%(player+1))+ui.nickname(roster[player]),20)
+ ui.txt(1130,69,"PUTTS  %d"%strokes,20,ui.GOLD)
+ if ui.data.settings[7]:
+  ui.txt(45,128,"%d FPS   •   %.1f ms"%[Engine.get_frames_per_second(),1000./max(1,Engine.get_frames_per_second())],20)
  if phase=="power":
-  hud.draw_rect(Rect2(385,625,510,34),Color("17234b"))
-  hud.draw_rect(Rect2(390,630,500*power,24),Color("ffbd45"))
- elif phase=="cup": label(Vector2(490,350),"In the cup!    A   Play again")
- else: label(Vector2(415,664),"← →   Aim       A / Space   Putt       Y   Survey",20)
+  ui.pill(Rect2(286,585,708,98),ui.INK,27)
+  ui.txt(315,621,"A    Lock power",20,ui.MINT)
+  ui.txt(888,621,"%d%%"%roundi(power*100),23,ui.GOLD)
+  ui.pill(Rect2(314,636,650,21),Color("404366"),10)
+  if power>.01: ui.pill(Rect2(314,636,650*power,21),ui.GOLD,7)
+  for i in range(1,10):
+   ui.draw_line(Vector2(314+65*i,636),Vector2(314+65*i,657 if i==5 else 645),ui.INK,3)
+ elif phase=="cup":
+  ui.pill(Rect2(345,526,590,155),ui.INK,36)
+  var result="Hole in one!" if strokes==1 else {-2:"Eagle!",-1:"Birdie!",0:"Par",1:"Bogey"}.get(strokes-c.par,"%+d to par"%(strokes-c.par))
+  ui.txt(345,601,result,55,ui.GOLD,590,1)
+  ui.txt(345,649,"A    Play again" if ui.mode==3 else "A    Continue",22,ui.MINT,590,1)
+ else:
+  ui.pill(Rect2(311,617,658,61),ui.INK,26)
+  var hint="Aim    /    A or Space   Putt    /    Y   Survey"
+  if survey: hint="Right stick   Orbit    /    Triggers   Zoom    /    Y   Back"
+  if phase=="roll": hint="In motion"
+  if cpu(): hint="Computer turn    /    A   Fast forward"
+  if mood<0 and phase=="aim": hint="Back on the tee   /   A   Putt" if lost else "So close!    /    A   Putt"
+  ui.txt(311,656,hint,21,ui.CREAM,658,1)

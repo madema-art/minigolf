@@ -187,6 +187,9 @@ func activate():
     open("choose")
    else: change(1)
 func handle(e,k,j):
+ if screen=="between":
+  if k in [KEY_ENTER,KEY_SPACE] or j==0 or (e is InputEventMouseButton and e.pressed): game.next_hole()
+  return
  if e is InputEventMouseMotion:
   for i in hits.size():
    if hits[i].has_point(e.position): selected=i
@@ -243,8 +246,10 @@ func txt(x,y,t,size=23,col=CREAM,width=-1,align=0):
  draw_string(TITLE,Vector2(x,y),str(t),align,width,size,col)
 func _draw():
  hits=[]
- if screen=="": return
- if screen in ["records","card"]:
+ if screen=="":
+  game.paint()
+  return
+ if screen in ["records","card","between"]:
   game.scorecard(screen=="records")
   return
  var editor=screen=="edit"
