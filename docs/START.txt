@@ -1,0 +1,16 @@
+ORBIT CLUB    /    PLAYABLE ALPHA   0.1.0
+
+Extract the entire archive. Open OrbitClub.exe on Windows or run ./OrbitClub on Linux.
+Choose Play round. Select your golfer with left or right and choose Tee off.
+
+Aim with the left stick or arrow keys.
+Press A or Space to start the power meter. Press again to lock power.
+Try 78% on the first hole. A hard shot may roll right over the cup.
+Use Y for survey, View or Tab for scores, and Menu or Esc to pause.
+Use F11 to toggle full-screen mode.
+
+The Windows build is unsigned. Records and custom golfers save locally.
+Round progress ends when you leave a game.
+
+Controls, credits and test notes
+https://github.com/madema-art/minigolf
