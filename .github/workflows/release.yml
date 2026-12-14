@@ -1,0 +1,61 @@
+name: Desktop prerelease
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.7.2 and the desktop templates
+        run: |
+          base=https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+          cd "$RUNNER_TEMP"
+          editor=Godot_v4.7.2-stable_linux.x86_64
+          templates=Godot_v4.7.2-stable_export_templates.tpz
+          for file in "$editor.zip" "$templates" SHA512-SUMS.txt; do
+            curl --retry 3 -fsSLO "$base/$file"
+          done
+          sha512sum -c --ignore-missing SHA512-SUMS.txt
+          unzip -q "$editor.zip"
+          mv "$editor" godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          dir="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$dir"
+          unzip -qj "$templates" templates/windows_release_x86_64.exe templates/linux_release.x86_64 -d "$dir"
+      - name: Verify and export
+        run: |
+          mkdir -p build
+          godot --headless --import
+          ./verify.sh
+          godot --headless --export-release Windows
+          godot --headless --export-release Linux
+          build/OrbitClub --headless --quit-after 5
+          ./package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: |
+            build/*.zip
+            build/*.tar.gz
+            build/SHA256SUMS
+  prerelease:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: export
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Orbit Club $GITHUB_REF_NAME · Playable alpha" --notes "Extract the Windows ZIP and launch OrbitClub.exe. Use A or Space twice to putt. Unsigned build. Native Windows and Xbox controller validation pending. See README and docs/Validation.md for test results and limitations." *.zip *.tar.gz SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
