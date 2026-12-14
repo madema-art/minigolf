@@ -11,6 +11,7 @@ var elapsed=0.
 var status="ready"
 var event=""
 var near=false
+var used=[]
 var lift=0.
 var vertical=0.
 
@@ -21,6 +22,7 @@ static func speed(power):
  return 10.5*power*power+.18*power
 
 func shoot(angle,power):
+ used.clear()
  start=pos
  vel=Vector2(sin(angle),cos(angle))*speed(power)
  elapsed=0.
@@ -41,14 +43,44 @@ func step():
  elapsed+=DT
  var old=pos
  var grade=course.grade(pos.y)
- vel.y-=7*grade*DT
- vel=vel.move_toward(Vector2.ZERO,1.65*DT)
+ var drag=1.65
+ var gravity=9.8
+ for f in course.fields:
+  var d=pos-Vector2(f[1],f[2])
+  if f[0]=="jump": gravity=f[4]
+  if d.length()>f[3] or lift>.02: continue
+  match f[0]:
+   "spin": vel+=Vector2(-d.y,d.x)*f[4]*DT
+   "pull": vel-=d.normalized()*(1.-d.length()/f[3])*f[4]*DT
+   "wind": vel+=Vector2(f[4],f[5])*DT
+   "sand": drag=f[4]
+   "jump":
+    if not f in used:
+     used.append(f)
+     vertical=2.65
+     event="launch"
+   "warp":
+    if not f in used:
+     used.append(f)
+     pos=Vector2(f[4],f[5])
+     vel=vel.rotated(f[6])
+     event="warp"
+ if lift>0 or vertical>0:
+  vertical-=gravity*DT
+  lift+=vertical*DT+course.height(old.y)-course.height(old.y+vel.y*DT)
+  if lift<=0:
+   lift=0.
+   vertical=-vertical*.23 if vertical< -1. else 0.
+ else:
+  vel.y-=7*grade*DT
+  vel=vel.move_toward(Vector2.ZERO,drag*DT)
  pos+=vel*DT
  for wall in course.walls:
   var diff=pos-Geometry2D.get_closest_point_to_segment(pos,wall[0],wall[1])
   if diff.length_squared()<R*R:
    bounce(diff.normalized(),R-diff.length())
  for o in course.props:
+  if lift>.76: continue
   var at=course.center(o,time)
   var d=pos-at
   if d.length()<R+o[3]:
@@ -66,6 +98,8 @@ func step():
   if old.distance_to(course.cup)>=.194:
    vel=vel.rotated(.6*delta.cross(vel.normalized()))*.84
  if elapsed>14 or abs(pos.x)>24 or pos.y< -3 or pos.y>course.cup.y+3:
+  lift=0.
+  vertical=0.
   pos=start
   status="lost"
   vel=Vector2.ZERO

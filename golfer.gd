@@ -11,5 +11,5 @@ func build():
   orb(self,Vector3(.23*s,.1,.09),Vector3(.32,.19,.53),WHITE)
   bar(self,Vector3(.32*s,1.23,0),Vector3(0,.86,.57),.1,AQUA)
  club=group(self,Vector3(0,.86,.57))
- bar(club,Vector3.ZERO,Vector3(0,-.76,.51),.026,WHITE)
- box(club,Vector3(0,-.76,.51),Vector3(.09,.135,.37),GOLD)
+ bar(club,Vector3.ZERO,Vector3(-.15,-.76,.51),.026,WHITE)
+ box(club,Vector3(-.15,-.76,.51),Vector3(.09,.135,.37),NAVY)

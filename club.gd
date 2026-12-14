@@ -1,5 +1,5 @@
 extends Node3D
-const Stage=preload("res://studio.gd")
+const Stage=preload("res://lounge.gd")
 const Golfer=preload("res://golfer.gd")
 const Course=preload("res://course.gd")
 const Roll=preload("res://roll.gd")
@@ -9,6 +9,7 @@ var ball
 var props
 var c
 var b
+var radio=preload("res://radio.gd").new()
 var cam=Camera3D.new()
 var hud=Control.new()
 var aim=0.
@@ -22,22 +23,29 @@ var zoom=1.
 var index=0
 var target=Vector3.ZERO
 var snap=true
+var shade
+var dots=[]
 
 func _ready():
  add_child(cam)
+ add_child(radio)
  cam.fov=54
  cam.far=350
  var light=DirectionalLight3D.new()
  add_child(light)
  light.rotation_degrees=Vector3(-46,-30,0)
- light.light_energy=1.1
+ light.light_energy=.86
  var env=Environment.new()
  cam.environment=env
- env.background_mode=Environment.BG_COLOR
+ env.background_mode=Environment.BG_SKY
+ env.sky=Sky.new()
+ env.sky.radiance_size=Sky.RADIANCE_SIZE_32
+ env.sky.sky_material=ShaderMaterial.new()
+ env.sky.sky_material.shader=preload("res://art/sky.gdshader")
  env.background_color=Color("27204d")
  env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
  env.ambient_light_color=Color("ffedfc")
- env.ambient_light_energy=.67
+ env.ambient_light_energy=.52
  var layer=CanvasLayer.new()
  add_child(layer)
  layer.add_child(hud)
@@ -52,6 +60,11 @@ func load_hole():
  c=Course.new(index)
  b=Roll.new(c)
  props=scene.green(c)
+ scene.venue(c,index)
+ scene.effects(c)
+ shade=scene.disc(scene,Vector3.ZERO,.135,.005,"16234c88")
+ dots=[]
+ for i in 12: dots.append(scene.orb(scene,Vector3.ZERO,Vector3.ONE*.043,"fffbd9",.5))
  ball=scene.orb(scene,Vector3.ZERO,Vector3.ONE*.21,"ffffff",.58)
  golfer=Golfer.new()
  scene.add_child(golfer)
@@ -82,6 +95,9 @@ func _input(e):
   phase="aim" if phase=="power" else phase
   survey=false
  if k==KEY_Y or j==3: survey=!survey
+ if k==KEY_N:
+  index=(index+1)%Course.HOLES.size()
+  load_hole()
  if k==KEY_R: load_hole()
  if k in [KEY_SPACE,KEY_ENTER] or j==0 or (e is InputEventMouseButton and e.pressed and e.button_index==1):
   if phase=="cup": load_hole()
@@ -100,6 +116,7 @@ func axis(id,l,r):
 func _physics_process(dt):
  timer+=dt
  b.step()
+ if b.event!="": radio.tone(76 if b.event=="bank" else 89,.14 if b.event=="bank" else .6,1,1)
  if phase=="aim":
   var turn=axis(0,KEY_LEFT,KEY_RIGHT)
   if turn:
@@ -111,11 +128,17 @@ func _physics_process(dt):
   golfer.club.rotation.z=-sin(timer*PI/.36)*(.13+power*.62)
   if timer>=.36:
    b.shoot(aim,max(.045,power))
+   radio.tone(67,.16,1)
+   radio.tone(52,.06,1,2)
+   Input.start_joy_vibration(0,.32,power*.5,.09)
    phase="roll"
    strokes+=1
  elif phase=="roll":
   golfer.club.rotation.z=sin(clamp((timer-.36)*6.,0.,PI))*.45*power
-  if b.status=="cup": phase="cup"
+  if b.status=="cup":
+   phase="cup"
+   radio.tone(88,.82,1)
+   radio.tone(76,.61,2,1)
   elif b.status!="rolling": address()
 
 func _process(dt):
@@ -126,6 +149,12 @@ func _process(dt):
  ball.visible=phase!="cup"
  var dir=Vector3(sin(aim),0,-cos(aim))
  var focus=ball.position
+ scene.animate(b.time,phase=="cup")
+ shade.position=c.world(b.pos,.012)
+ for i in dots.size():
+  var p=b.pos+Vector2(dir.x,-dir.z)*(.33+i*.154)
+  dots[i].position=c.world(p,.045)
+  dots[i].visible=phase in ["aim","power"]
  var eye=focus-dir.rotated(Vector3.UP,yaw)*4.8*zoom+Vector3.UP*2.65*zoom
  var look=focus+dir*2.45+Vector3.UP*.11
  if survey:

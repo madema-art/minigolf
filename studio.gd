@@ -40,8 +40,8 @@ func shape(parent,mesh,p,size,color,glow=0.,metal=0.):
 func orb(parent,p,size,color,g=0.,m=0.):
  if not meshes.has("sphere"):
   var sphere=SphereMesh.new()
-  sphere.radial_segments=32
-  sphere.rings=16
+  sphere.radial_segments=20
+  sphere.rings=12
   meshes.sphere=sphere
  return shape(parent,meshes.sphere,p,size,color,g,m)
 
@@ -53,6 +53,7 @@ func disc(parent,p,r,h,color,g=0.,m=0.):
  if not meshes.has("disc"):
   var cylinder=CylinderMesh.new()
   cylinder.height=1
+  cylinder.radial_segments=24
   cylinder.top_radius=1
   cylinder.bottom_radius=1
   meshes.disc=cylinder
@@ -65,7 +66,7 @@ func ring(parent,p,r,w,color,g=.6):
   mesh.outer_radius=r+w
   mesh.inner_radius=r-w
   mesh.rings=64
-  mesh.ring_segments=10
+  mesh.ring_segments=6
   meshes[key]=mesh
  return shape(parent,meshes[key],p,Vector3.ONE,color,g)
 
@@ -77,7 +78,10 @@ func bar(parent,a,b,w,color,g=0.):
 func green(c):
  var st=SurfaceTool.new()
  st.begin(Mesh.PRIMITIVE_TRIANGLES)
- st.set_material(material(c.tint,.12))
+ var felt=ShaderMaterial.new()
+ felt.shader=preload("res://art/felt.gdshader")
+ felt.set_shader_parameter("tint",c.tint)
+ st.set_material(felt)
  for i in c.stations.size()-1:
   var a=c.world(c.edge(i,-1))
   var b=c.world(c.edge(i,1))
