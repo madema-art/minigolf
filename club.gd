@@ -91,6 +91,7 @@ func load_hole():
  props=scene.green(c)
  scene.venue(c,index)
  scene.effects(c)
+ scene.theme_hole(c,index,props)
  shade=scene.disc(scene,Vector3.ZERO,.135,.005,"16234c88")
  dots=[]
  for i in 12: dots.append(scene.orb(scene,Vector3.ZERO,Vector3.ONE*.043,"fffbd9",.5))
@@ -206,7 +207,11 @@ func _process(dt):
  if ui.screen!="": return
  yaw+=dt*axis(2,KEY_A,KEY_D)*(.5+.1*ui.data.settings[4])
  zoom=clamp(zoom+dt*(axis(5,KEY_W,KEY_S)-Input.get_joy_axis(0,4)),.5,2.)
- for i in props.size(): props[i].position=c.world(c.center(c.props[i],b.time))
+ for i in props.size():
+  var o=c.props[i]
+  var p=c.world(c.center(o,b.time))
+  if not c.active(o,b.time): p.y-=2.
+  props[i].position=p
  ball.position=c.world(b.pos,.105+b.lift)
  ball.visible=phase!="cup"
  var dir=Vector3(sin(aim),0,-cos(aim))

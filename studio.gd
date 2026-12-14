@@ -83,6 +83,7 @@ func green(c):
  felt.set_shader_parameter("tint",c.tint)
  st.set_material(felt)
  for i in c.stations.size()-1:
+  if c.fields.size() and c.fields[0][0]=="ferry" and c.stations[i][0] in [8.2,10]: continue
   var a=c.world(c.edge(i,-1))
   var b=c.world(c.edge(i,1))
   var d=c.world(c.edge(i+1,-1))

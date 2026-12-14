@@ -44,9 +44,15 @@ func step():
  var old=pos
  var grade=course.grade(pos.y)
  var drag=1.65
+ var drift=0.
  var gravity=9.8
  for f in course.fields:
   var d=pos-Vector2(f[1],f[2])
+  if f[0]=="ferry" and abs(d.y)<1.8:
+   var u=sin(time*f[5])*f[4]
+   if abs(d.x-u)>f[3]:
+    elapsed=15.
+   else: drift=cos(time*f[5])*f[4]*f[5]
   if f[0]=="jump": gravity=f[4]
   if d.length()>f[3] or lift>.02: continue
   match f[0]:
@@ -74,17 +80,17 @@ func step():
  else:
   vel.y-=7*grade*DT
   vel=vel.move_toward(Vector2.ZERO,drag*DT)
- pos+=vel*DT
+ pos+=(vel+Vector2(drift,0))*DT
  for wall in course.walls:
   var diff=pos-Geometry2D.get_closest_point_to_segment(pos,wall[0],wall[1])
   if diff.length_squared()<R*R:
    bounce(diff.normalized(),R-diff.length())
  for o in course.props:
-  if lift>.76: continue
+  if lift>.76 or not course.active(o,time): continue
   var at=course.center(o,time)
   var d=pos-at
   if d.length()<R+o[3]:
-   bounce(d.normalized(),R+o[3]-d.length(),.9,(at-course.center(o,time-DT))/DT)
+   bounce(d.normalized(),R+o[3]-d.length(),1.19 if o[0]=="bumper" else .9,(at-course.center(o,time-DT))/DT)
  vel=vel.limit_length(11.)
  var delta=course.cup-pos
  if delta.length()<.42: near=true
